@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "filesystem": {
+      "transport": "stdio",
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "/tmp"]
+    },
+    "nocturne_memory": {
+      "type": "stdio",
+      "command": "D:/miniconda3/envs/memory/python.exe",
+      "args": [
+        "E:/project/nocturne_memory/backend/mcp_server.py"
+      ]
+    }
+  }
+}
