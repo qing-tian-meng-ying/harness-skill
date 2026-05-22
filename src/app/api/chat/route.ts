@@ -1,4 +1,4 @@
-import { streamText, createUIMessageStream, createUIMessageStreamResponse, stepCountIs, type ToolSet } from "ai";
+import { streamText, createUIMessageStream, createUIMessageStreamResponse, stepCountIs, smoothStream, type ToolSet } from "ai";
 import { createOpenAI } from "@ai-sdk/openai";
 import { listSkills } from "@/lib/skills-reader";
 import { getUserId } from "@/lib/auth-helper";
@@ -103,9 +103,9 @@ export async function POST(req: Request) {
   // Filter skills: if user used @mentions, only show matched skills in the prompt.
   // If none matched, show NO skills so the AI can't pick a wrong one.
   const hasMentions = mentions.length > 0;
-  const skills = hasMentions
+  const mentionedSkills = hasMentions
     ? allSkills.filter((s) => matchedMentions.includes(s.name))
-    : allSkills;
+    : [];
 
   // Inject system messages for unmatched @mentions
   if (unmatchedMentions.length > 0) {
@@ -115,8 +115,8 @@ export async function POST(req: Request) {
     });
   }
 
-  // Build skill overview list with full script paths (scripts/xxx.py)
-  const skillsContext = skills
+  // Build skill overview list (always included — lightweight, just name + description)
+  const skillsOverview = allSkills
     .map((s) => {
       const scriptList = s.hasScripts && s.scripts?.length
         ? ` (scripts: ${s.scripts.map((f) => "scripts/" + f).join(", ")})`
@@ -125,77 +125,92 @@ export async function POST(req: Request) {
     })
     .join("\n");
 
-  // Read SKILL.md content for skills; include path and list reference filenames (loaded on demand)
-  const skillDetails = skills
-    .map((s) => {
-      const parts: string[] = [];
-      // Read SKILL.md — include the skill's absolute path for correct script resolution
-      try {
-        const content = fs.readFileSync(path.join(s.path, "SKILL.md"), "utf-8");
-        parts.push(`### ${s.name}\n\n**Path:** \`${s.path}\`\n\n${content}`);
-      } catch {
-        parts.push(`### ${s.name}\n\n**Path:** \`${s.path}\`\n\nNo detailed instructions available.`);
-      }
-      // List available references (filenames only, not content)
-      const refsDir = path.join(s.path, "references");
-      if (fs.existsSync(refsDir)) {
-        try {
-          const refFiles = fs.readdirSync(refsDir).filter((f) => f.endsWith(".md"));
-          if (refFiles.length > 0) {
-            parts.push(`**Available references:** ${refFiles.join(", ")}`);
+  // Read SKILL.md content ONLY for @mentioned skills (渐进式加载)
+  // 没有 @mention 时不加载任何 SKILL.md，节省 token
+  const skillDetails = mentionedSkills.length > 0
+    ? mentionedSkills
+        .map((s) => {
+          const parts: string[] = [];
+          try {
+            const content = fs.readFileSync(path.join(s.path, "SKILL.md"), "utf-8");
+            parts.push(`### ${s.name}\n\n**Path:** \`${s.path}\`\n\n${content}`);
+          } catch {
+            parts.push(`### ${s.name}\n\n**Path:** \`${s.path}\`\n\nNo detailed instructions available.`);
           }
-        } catch {
-          // ignore
-        }
-      }
-      return parts.join("\n\n");
-    })
-    .join("\n\n---\n\n");
+          const refsDir = path.join(s.path, "references");
+          if (fs.existsSync(refsDir)) {
+            try {
+              const refFiles = fs.readdirSync(refsDir).filter((f) => f.endsWith(".md"));
+              if (refFiles.length > 0) {
+                parts.push(`**Available references:** ${refFiles.join(", ")}`);
+              }
+            } catch {
+              // ignore
+            }
+          }
+          return parts.join("\n\n");
+        })
+        .join("\n\n---\n\n")
+    : "";
 
   // Build an explicit allow-list of skill names for strict matching
-  const skillNameList = skills.map((s) => s.name);
-  const skillNameListStr = skillNameList.length > 0
-    ? skillNameList.map((n) => `\`${n}\``).join(", ")
+  const allSkillNameListStr = allSkillNames.length > 0
+    ? allSkillNames.map((n) => `\`${n}\``).join(", ")
     : "(none)";
+
+  // 根据是否有 @mention 构建不同的 system prompt 策略
+  const skillMatchingRules = hasMentions
+    ? `## ⚠️ SKILL MATCHING RULES (READ FIRST — HIGHEST PRIORITY)
+
+The user has explicitly @mentioned: ${matchedMentions.map((n) => `\`@${n}\``).join(", ")}
+
+You MUST use the mentioned skill(s) following their SKILL.md instructions below. Do NOT use any other skill.
+
+**ABSOLUTE RULES:**
+- ONLY use skills that were @mentioned
+- Follow the SKILL.md instructions exactly
+- NEVER substitute a different skill`
+    : `## ⚠️ SKILL USAGE RULES (READ FIRST — HIGHEST PRIORITY)
+
+All installed skill names: ${allSkillNameListStr}
+
+**In this message, the user did NOT @mention any skill.** Therefore:
+- Do NOT proactively invoke any skill unless the user's request VERY clearly and unambiguously matches a skill's purpose
+- If you think a skill might help, SUGGEST it to the user by saying something like: "你可以使用 \`@skill-name\` 来完成这个任务"
+- Do NOT output any \`\`\`skill code blocks unless you are absolutely certain the user wants that skill
+- When in doubt, handle the request with your own capabilities
+
+**ABSOLUTE RULES:**
+- NEVER guess which skill to use
+- NEVER use a skill just because the topic is vaguely related
+- Prefer suggesting over invoking`;
+
+  const skillDetailsSection = skillDetails
+    ? `\n\n## Skill Details (for @mentioned skills)\n\n${skillDetails}\n\n---`
+    : "";
 
   const systemPrompt = `You are Next-Chat-Skills, an AI assistant that can leverage installed skills to help users.
 
-## ⚠️ SKILL MATCHING RULES (READ FIRST — HIGHEST PRIORITY)
-
-The ONLY installed skill names are: ${skillNameListStr}
-
-When the user writes \`@something\` in their message:
-1. Check if "something" **exactly matches** one of the installed skill names listed above
-2. If YES → use that skill, follow its SKILL.md
-3. If NO → do NOT use ANY skill. Handle the request yourself. You may tell the user the skill is not installed.
-
-**ABSOLUTE RULES:**
-- NEVER use a skill whose name does not exactly match the @mention
-- NEVER substitute a similar or related skill (e.g. user says \`@pptx\` → there is no "pptx" skill → do NOT use "ui-ux-pro-max" or any other skill)
-- Without an @mention, only use a skill when the request exactly matches a skill's purpose (e.g. user asks "summarize this meeting" → use \`meeting-summary\`)
-- When in doubt, do NOT use any skill
+${skillMatchingRules}
 
 ---
 
-## Installed Skills
+## Installed Skills (overview)
 
-${skillsContext || "No skills installed."}
-
-## Installed Skills Details
-
-${skillDetails || "No skills installed."}
+${skillsOverview || "No skills installed."}
+${skillDetailsSection}
 
 ---
 
 ## How to Use Skills
 
-Every skill has a SKILL.md that defines its instructions, output format, and workflow. You MUST follow the SKILL.md instructions when using a skill.
+Skills are invoked via \`@skill-name\` mentions. When a user @mentions a skill, its full SKILL.md instructions are loaded into context. You MUST follow those instructions.
 
 ### 1. Follow SKILL.md instructions FIRST
-When a user request matches a skill (via @mention or by context), follow the instructions in its SKILL.md directly. Most skills work by providing guidelines, output formats, and workflows that you follow — NO script execution needed.
+When a user @mentions a skill, follow the instructions in its SKILL.md directly. Most skills work by providing guidelines, output formats, and workflows that you follow — NO script execution needed.
 
 ### 2. Execute scripts ONLY when SKILL.md says to
-Scripts are optional tools within a skill. Only invoke a script when the SKILL.md explicitly instructs you to do so (e.g. "run upload.py after generating the summary", "use search.py to find design recommendations").
+Scripts are optional tools within a skill. Only invoke a script when the SKILL.md explicitly instructs you to do so.
 
 To execute a script:
 \`\`\`skill
@@ -316,9 +331,11 @@ When a user message starts with "[Skill execution result", it contains output fr
 
 ## IMPORTANT: No Tool Calling
 
-You do NOT have access to any tools, function calling, or APIs. NEVER output \`<function_calls>\`, \`<invoke>\`, \`<tool_call>\`, or any XML/JSON-style tool invocations. You cannot read images, open files, browse the web, or execute code directly.
+You do NOT have access to any tools, function calling, or APIs beyond the MCP tools listed below (if any). NEVER output \`<function_calls>\`, \`<invoke>\`, \`<tool_call>\`, or any XML/JSON-style tool invocations. You cannot read images, open files, browse the web, or execute code directly — unless an MCP tool provides that capability.
 
-The ONLY way you can trigger external actions is through \`\`\`skill code blocks as documented above. Everything else must be plain text/markdown output.
+The ONLY ways you can trigger external actions are:
+1. Through \`\`\`skill code blocks as documented above
+2. Through MCP tool calls (if available, listed at the end of this prompt)
 
 Be helpful, concise, and use skills when they are relevant to the user's request. Respond in the same language as the user.`;
 
@@ -370,6 +387,15 @@ Be helpful, concise, and use skills when they are relevant to the user's request
     system: finalSystemPrompt,
     messages: finalMessages,
     maxOutputTokens: 65536,
+    // 平滑流式：把上游模型一次推来的大 chunk 切成更细粒度匀速发出
+    //
+    // 关键：默认的 chunking: "word" 用正则 /\S+\s+/m，对中文无效
+    // （中文字之间没空格，整段中文会被当成一个 "word" 一起喷出）
+    // 改用自定义切块：英文按词切，中日韩按单字切，标点单独成块
+    experimental_transform: smoothStream({
+      delayInMs: 18,
+      chunking: /[\u4E00-\u9FFF\u3040-\u309F\u30A0-\u30FF]|\S+\s+|[\s\S]/u,
+    }),
     ...(hasMcpTools ? { tools: mcpTools, stopWhen: stepCountIs(5) } : {}),
   });
 

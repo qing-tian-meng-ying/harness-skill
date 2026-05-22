@@ -90,21 +90,28 @@ export function ChatArea({
       el.scrollHeight - el.scrollTop - el.clientHeight < 100;
   }, []);
 
-  // Handle scroll to top for loading more messages
+  // onScroll 用 rAF 节流：浏览器自动滚动时本来就高频触发 scroll 事件
+  // 没必要每个事件都读 layout，每帧读一次即可
+  const scrollEventPendingRef = useRef(false);
   const handleScroll = useCallback(() => {
-    checkNearBottom();
+    if (scrollEventPendingRef.current) return;
+    scrollEventPendingRef.current = true;
+    requestAnimationFrame(() => {
+      scrollEventPendingRef.current = false;
+      checkNearBottom();
 
-    const el = scrollContainerRef.current;
-    if (!el || !hasMoreMessages || isLoadingMoreRef.current || !onLoadMore) return;
+      const el = scrollContainerRef.current;
+      if (!el || !hasMoreMessages || isLoadingMoreRef.current || !onLoadMore) return;
 
-    // Trigger load more when scrolled near the top (within 50px)
-    if (el.scrollTop < 50) {
-      isLoadingMoreRef.current = true;
-      prevScrollHeightRef.current = el.scrollHeight;
-      onLoadMore().finally(() => {
-        isLoadingMoreRef.current = false;
-      });
-    }
+      // Trigger load more when scrolled near the top (within 50px)
+      if (el.scrollTop < 50) {
+        isLoadingMoreRef.current = true;
+        prevScrollHeightRef.current = el.scrollHeight;
+        onLoadMore().finally(() => {
+          isLoadingMoreRef.current = false;
+        });
+      }
+    });
   }, [checkNearBottom, hasMoreMessages, onLoadMore]);
 
   // Preserve scroll position when older messages are prepended
@@ -125,10 +132,20 @@ export function ChatArea({
     prevMessagesLengthRef.current = messages.length;
   }, [messages.length]);
 
+  // 流式期间高频自动滚动会和 smooth 动画互相打架，导致视觉抖动
+  // 改用 instant 滚动 + rAF 节流，最多每帧滚一次
+  const scrollPendingRef = useRef(false);
   useEffect(() => {
-    if (isNearBottomRef.current) {
-      bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-    }
+    if (!isNearBottomRef.current) return;
+    if (scrollPendingRef.current) return;
+    scrollPendingRef.current = true;
+    requestAnimationFrame(() => {
+      scrollPendingRef.current = false;
+      const el = scrollContainerRef.current;
+      if (!el) return;
+      // 直接设置 scrollTop 比 scrollIntoView 便宜，且不触发 smooth 动画
+      el.scrollTop = el.scrollHeight;
+    });
   }, [messages, isLoading]);
 
   // Show loading state when loading initial messages for a conversation

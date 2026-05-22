@@ -31,6 +31,16 @@ export async function createPgStorage(): Promise<StorageProvider> {
     await client.unsafe(indexSql);
   }
 
+  // 应用增量列迁移：对老库自动加上新列
+  // PostgreSQL 支持 ADD COLUMN IF NOT EXISTS，所以可以直接执行
+  for (const alterSql of postgresqlMigrations.alters) {
+    try {
+      await client.unsafe(alterSql);
+    } catch (err) {
+      console.error(`❌ 迁移失败: ${alterSql}`, err);
+    }
+  }
+
   // 一次性数据迁移：本地单用户模式下把所有遗留的指纹用户合并到 LOCAL_USER_ID
   // 详见 sqlite-storage.ts 的同名注释
   if (!isAuthEnabled) {
@@ -67,6 +77,7 @@ export async function createPgStorage(): Promise<StorageProvider> {
       timestamp: row.timestamp,
       skillInvocations: row.skillInvocations ?? undefined,
       fileBlocks: row.fileBlocks ?? undefined,
+      toolCalls: row.toolCalls ?? undefined,
       isAutomatic: row.isAutomatic ?? undefined,
     };
   }
@@ -168,6 +179,7 @@ export async function createPgStorage(): Promise<StorageProvider> {
             timestamp: msg.timestamp,
             skillInvocations: msg.skillInvocations ?? null,
             fileBlocks: msg.fileBlocks ?? null,
+            toolCalls: msg.toolCalls ?? null,
             isAutomatic: msg.isAutomatic ?? false,
             sortOrder: i,
           });
@@ -199,6 +211,7 @@ export async function createPgStorage(): Promise<StorageProvider> {
             timestamp: msg.timestamp,
             skillInvocations: msg.skillInvocations ?? null,
             fileBlocks: msg.fileBlocks ?? null,
+            toolCalls: msg.toolCalls ?? null,
             isAutomatic: msg.isAutomatic ?? false,
             sortOrder: i,
           }).onConflictDoUpdate({
@@ -207,6 +220,7 @@ export async function createPgStorage(): Promise<StorageProvider> {
               content: msg.content,
               skillInvocations: msg.skillInvocations ?? null,
               fileBlocks: msg.fileBlocks ?? null,
+              toolCalls: msg.toolCalls ?? null,
               isAutomatic: msg.isAutomatic ?? false,
               sortOrder: i,
             },
@@ -252,6 +266,7 @@ export async function createPgStorage(): Promise<StorageProvider> {
         timestamp: message.timestamp,
         skillInvocations: message.skillInvocations ?? null,
         fileBlocks: message.fileBlocks ?? null,
+        toolCalls: message.toolCalls ?? null,
         isAutomatic: message.isAutomatic ?? false,
         sortOrder: nextOrder,
       });
@@ -267,6 +282,7 @@ export async function createPgStorage(): Promise<StorageProvider> {
           content: message.content,
           skillInvocations: message.skillInvocations ?? null,
           fileBlocks: message.fileBlocks ?? null,
+          toolCalls: message.toolCalls ?? null,
           isAutomatic: message.isAutomatic ?? false,
         })
         .where(eq(schema.messages.id, message.id));
@@ -462,6 +478,7 @@ export async function createPgStorage(): Promise<StorageProvider> {
             timestamp: msg.timestamp,
             skillInvocations: msg.skillInvocations ?? null,
             fileBlocks: msg.fileBlocks ?? null,
+            toolCalls: msg.toolCalls ?? null,
             isAutomatic: msg.isAutomatic ?? false,
             sortOrder: i,
           });
@@ -503,6 +520,7 @@ export async function createPgStorage(): Promise<StorageProvider> {
             timestamp: msg.timestamp,
             skillInvocations: msg.skillInvocations ?? null,
             fileBlocks: msg.fileBlocks ?? null,
+            toolCalls: msg.toolCalls ?? null,
             isAutomatic: msg.isAutomatic ?? false,
             sortOrder: i,
           }).onConflictDoUpdate({
@@ -511,6 +529,7 @@ export async function createPgStorage(): Promise<StorageProvider> {
               content: msg.content,
               skillInvocations: msg.skillInvocations ?? null,
               fileBlocks: msg.fileBlocks ?? null,
+              toolCalls: msg.toolCalls ?? null,
               isAutomatic: msg.isAutomatic ?? false,
               sortOrder: i,
             },

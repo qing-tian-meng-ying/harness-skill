@@ -1,5 +1,5 @@
 import { pgTable, text, bigint, integer, boolean, jsonb, primaryKey, timestamp } from 'drizzle-orm/pg-core';
-import type { ActivityItem, SkillInvocation, FileBlockData } from '@/types';
+import type { ActivityItem, SkillInvocation, FileBlockData, ToolCallData } from '@/types';
 import type { AdapterAccountType } from 'next-auth/adapters';
 
 // Auth.js tables (follow drizzle-adapter expected schema)
@@ -65,6 +65,7 @@ export const messages = pgTable('messages', {
   timestamp: bigint('timestamp', { mode: 'number' }).notNull(),
   skillInvocations: jsonb('skill_invocations').$type<SkillInvocation[] | null>(),
   fileBlocks: jsonb('file_blocks').$type<FileBlockData[] | null>(),
+  toolCalls: jsonb('tool_calls').$type<ToolCallData[] | null>(),
   isAutomatic: boolean('is_automatic').default(false),
   sortOrder: integer('sort_order').notNull(),
 });

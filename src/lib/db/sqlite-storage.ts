@@ -36,6 +36,22 @@ export async function createSqliteStorage(): Promise<StorageProvider> {
     sqlite.exec(indexSql);
   }
 
+  // 应用增量列迁移：对老库自动加上新列
+  // SQLite 不支持 ADD COLUMN IF NOT EXISTS，捕获 "duplicate column name" 错误即视为已存在
+  for (const alterSql of sqliteMigrations.alters) {
+    try {
+      sqlite.exec(alterSql);
+      console.log(`✅ 应用迁移: ${alterSql}`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes('duplicate column')) {
+        // 列已存在，忽略
+      } else {
+        console.error(`❌ 迁移失败: ${alterSql}`, err);
+      }
+    }
+  }
+
   // 一次性数据迁移：本地单用户模式下把所有遗留的指纹用户合并到 LOCAL_USER_ID
   // - 仅在未启用登录（AUTH_ENABLED!=='true'）时执行
   // - 这样换浏览器或清缓存后还能看到之前的会话/设置
@@ -78,6 +94,7 @@ export async function createSqliteStorage(): Promise<StorageProvider> {
       timestamp: row.timestamp,
       skillInvocations: row.skillInvocations ?? undefined,
       fileBlocks: row.fileBlocks ?? undefined,
+      toolCalls: row.toolCalls ?? undefined,
       isAutomatic: row.isAutomatic ?? undefined,
     };
   }
@@ -184,6 +201,7 @@ export async function createSqliteStorage(): Promise<StorageProvider> {
             timestamp: msg.timestamp,
             skillInvocations: msg.skillInvocations ?? null,
             fileBlocks: msg.fileBlocks ?? null,
+            toolCalls: msg.toolCalls ?? null,
             isAutomatic: msg.isAutomatic ?? false,
             sortOrder: i,
           }).run();
@@ -219,6 +237,7 @@ export async function createSqliteStorage(): Promise<StorageProvider> {
             timestamp: msg.timestamp,
             skillInvocations: msg.skillInvocations ?? null,
             fileBlocks: msg.fileBlocks ?? null,
+            toolCalls: msg.toolCalls ?? null,
             isAutomatic: msg.isAutomatic ?? false,
             sortOrder: i,
           }).run();
@@ -254,6 +273,7 @@ export async function createSqliteStorage(): Promise<StorageProvider> {
         timestamp: message.timestamp,
         skillInvocations: message.skillInvocations ?? null,
         fileBlocks: message.fileBlocks ?? null,
+        toolCalls: message.toolCalls ?? null,
         isAutomatic: message.isAutomatic ?? false,
         sortOrder: nextOrder,
       }).run();
@@ -270,6 +290,7 @@ export async function createSqliteStorage(): Promise<StorageProvider> {
           content: message.content,
           skillInvocations: message.skillInvocations ?? null,
           fileBlocks: message.fileBlocks ?? null,
+          toolCalls: message.toolCalls ?? null,
           isAutomatic: message.isAutomatic ?? false,
         })
         .where(eq(schema.messages.id, message.id))
@@ -481,6 +502,7 @@ export async function createSqliteStorage(): Promise<StorageProvider> {
             timestamp: msg.timestamp,
             skillInvocations: msg.skillInvocations ?? null,
             fileBlocks: msg.fileBlocks ?? null,
+            toolCalls: msg.toolCalls ?? null,
             isAutomatic: msg.isAutomatic ?? false,
             sortOrder: i,
           }).run();
@@ -527,6 +549,7 @@ export async function createSqliteStorage(): Promise<StorageProvider> {
             timestamp: msg.timestamp,
             skillInvocations: msg.skillInvocations ?? null,
             fileBlocks: msg.fileBlocks ?? null,
+            toolCalls: msg.toolCalls ?? null,
             isAutomatic: msg.isAutomatic ?? false,
             sortOrder: i,
           }).run();

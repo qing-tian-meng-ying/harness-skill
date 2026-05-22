@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, memo } from "react";
 import type { FileBlockData, Message } from "@/types";
 import type { Components } from "react-markdown";
 import ReactMarkdown from "react-markdown";
@@ -537,7 +537,7 @@ const markdownComponents: Components = {
   },
 };
 
-export function MessageBubble({ message }: { message: Message }) {
+function MessageBubbleInner({ message }: { message: Message }) {
   const { user } = useApp();
   const isUser = message.role === "user";
 
@@ -548,9 +548,10 @@ export function MessageBubble({ message }: { message: Message }) {
       return { content: message.content, fileBlocks: message.fileBlocks };
     }
     // Old messages: extract ````file: blocks at render time
-    if (LEGACY_FILE_BLOCK_RE.test(message.content)) {
-      // Reset lastIndex since we used .test()
-      LEGACY_FILE_BLOCK_RE.lastIndex = 0;
+    // 这里不复用全局 /g 正则（用 test 后会留下 lastIndex 状态），
+    // 改成新建一个临时 regex 实例，避免外部状态共享
+    const legacyRe = new RegExp(LEGACY_FILE_BLOCK_RE.source, LEGACY_FILE_BLOCK_RE.flags);
+    if (legacyRe.test(message.content)) {
       const { processedContent, fileBlocks } = extractFileBlocksFromContent(message.content);
       if (fileBlocks.length > 0) {
         return { content: processedContent, fileBlocks };
@@ -666,3 +667,30 @@ export function MessageBubble({ message }: { message: Message }) {
     </div>
   );
 }
+
+/**
+ * 用 React.memo 包装 MessageBubble，避免历史消息因为父组件 re-render（流式 token 推送时）
+ * 而被反复 render 整棵 ReactMarkdown AST。
+ *
+ * 自定义比较：只有消息的关键字段变化时才重新 render。
+ * - 用户消息：content/timestamp 一旦确定就不变，命中缓存
+ * - 流式中的助手消息：content 在变，每个 token 都会触发 render（这是必要的）
+ * - 其他历史助手消息：content 已固定，命中缓存
+ *
+ * 不比较函数引用类字段（如 onXxx 回调），因为 MessageBubble 没有这类 props
+ */
+export const MessageBubble = memo(MessageBubbleInner, (prev, next) => {
+  const a = prev.message;
+  const b = next.message;
+  if (a === b) return true;
+  if (a.id !== b.id) return false;
+  if (a.role !== b.role) return false;
+  if (a.content !== b.content) return false;
+  if (a.timestamp !== b.timestamp) return false;
+  // 数组身份变了就不复用，避免遗漏更新
+  if (a.toolCalls !== b.toolCalls) return false;
+  if (a.skillInvocations !== b.skillInvocations) return false;
+  if (a.fileBlocks !== b.fileBlocks) return false;
+  if (a.attachments !== b.attachments) return false;
+  return true;
+});

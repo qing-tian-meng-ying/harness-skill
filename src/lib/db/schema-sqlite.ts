@@ -1,5 +1,5 @@
 import { sqliteTable, text, integer, primaryKey } from 'drizzle-orm/sqlite-core';
-import type { ActivityItem, SkillInvocation, FileBlockData } from '@/types';
+import type { ActivityItem, SkillInvocation, FileBlockData, ToolCallData } from '@/types';
 import type { AdapterAccountType } from 'next-auth/adapters';
 
 // Auth.js tables (follow drizzle-adapter expected schema)
@@ -66,6 +66,7 @@ export const messages = sqliteTable('messages', {
   timestamp: integer('timestamp').notNull(),
   skillInvocations: text('skill_invocations', { mode: 'json' }).$type<SkillInvocation[] | null>(),
   fileBlocks: text('file_blocks', { mode: 'json' }).$type<FileBlockData[] | null>(),
+  toolCalls: text('tool_calls', { mode: 'json' }).$type<ToolCallData[] | null>(),
   isAutomatic: integer('is_automatic', { mode: 'boolean' }).default(false),
   sortOrder: integer('sort_order').notNull(),
 });

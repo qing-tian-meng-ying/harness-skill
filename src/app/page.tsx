@@ -76,6 +76,13 @@ function parseFileBlocks(content: string): {
   const files: FileBlock[] = [];
   const fileBlocks: FileBlockData[] = [];
 
+  // 快速短路：流式中绝大多数 token 不会触发 file 块。
+  // 用 includes 比正则便宜得多（O(n) 但常数极小且只扫一遍）
+  // file 块语法是 ````file:...，至少有 4 个反引号
+  if (!content.includes("file:") || !content.includes("````")) {
+    return { cleanContent: content, files, fileBlocks };
+  }
+
   // First pass: collect all sibling files so HTML previews can inline CSS/JS
   const siblingFiles = new Map<string, string>();
   let m: RegExpExecArray | null;
@@ -120,6 +127,8 @@ function parseFileBlocks(content: string): {
 
 // Close any unclosed code fences so ReactMarkdown renders them properly during streaming
 function closeOpenCodeFences(content: string): string {
+  // 快速短路：没有 ``` 直接返回，避免无谓的正则扫描
+  if (!content.includes("```")) return content;
   const fencePattern = /^(`{3,})/gm;
   let openFenceLen = 0;
   let match: RegExpExecArray | null;

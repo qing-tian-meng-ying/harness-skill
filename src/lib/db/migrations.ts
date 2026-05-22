@@ -70,6 +70,7 @@ export const sqliteMigrations = {
       timestamp INTEGER NOT NULL,
       skill_invocations TEXT,
       file_blocks TEXT,
+      tool_calls TEXT,
       is_automatic INTEGER DEFAULT 0,
       sort_order INTEGER NOT NULL
     )
@@ -89,6 +90,11 @@ export const sqliteMigrations = {
     'CREATE INDEX IF NOT EXISTS idx_conversations_user ON conversations(user_id)',
     'CREATE INDEX IF NOT EXISTS idx_messages_conversation ON messages(conversation_id, sort_order)',
     'CREATE INDEX IF NOT EXISTS idx_settings_user ON settings(user_id)',
+  ],
+  // 增量列迁移：对已存在的旧表追加新列
+  // SQLite 没有 "ADD COLUMN IF NOT EXISTS"，存储层会捕获 "duplicate column" 错误并忽略
+  alters: [
+    'ALTER TABLE messages ADD COLUMN tool_calls TEXT',
   ],
 };
 
@@ -160,6 +166,7 @@ export const postgresqlMigrations = {
       timestamp BIGINT NOT NULL,
       skill_invocations JSONB,
       file_blocks JSONB,
+      tool_calls JSONB,
       is_automatic BOOLEAN DEFAULT false,
       sort_order INTEGER NOT NULL
     )
@@ -179,5 +186,10 @@ export const postgresqlMigrations = {
     'CREATE INDEX IF NOT EXISTS idx_conversations_user ON conversations(user_id)',
     'CREATE INDEX IF NOT EXISTS idx_messages_conversation ON messages(conversation_id, sort_order)',
     'CREATE INDEX IF NOT EXISTS idx_settings_user ON settings(user_id)',
+  ],
+  // 增量列迁移：对已存在的旧表追加新列
+  // PostgreSQL 支持 IF NOT EXISTS，所以可以反复执行
+  alters: [
+    'ALTER TABLE messages ADD COLUMN IF NOT EXISTS tool_calls JSONB',
   ],
 };
